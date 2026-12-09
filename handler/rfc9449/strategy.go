@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Authelia
 //
 // SPDX-License-Identifier: Apache-2.0
+//
+// Modified by cybermonklabs (2026): DefaultStrategy.TimeFunc, a per-instance clock for the DPoP proof 'iat' window.
 
 package rfc9449
 
@@ -27,6 +29,11 @@ type StrategyConfig interface {
 type DefaultStrategy struct {
 	Config StrategyConfig
 	Store  Storage
+
+	// TimeFunc returns the time a DPoP proof's 'iat' window is checked against. When it is nil time.Now is used, so a
+	// strategy built by NewDefaultStrategy, or as a literal without it, reads the time exactly as it did before this
+	// field was added.
+	TimeFunc func() time.Time
 }
 
 func NewDefaultStrategy(config StrategyConfig, store Storage) *DefaultStrategy {
@@ -74,7 +81,7 @@ func (s *DefaultStrategy) ValidateDPoPProof(ctx context.Context, method, request
 	var (
 		skew     = s.Config.GetDPoPClockSkew(ctx)
 		lifespan = s.Config.GetDPoPProofLifespan(ctx)
-		now      = time.Now()
+		now      = s.now()
 	)
 
 	if parsed.IssuedAt.After(now.Add(skew)) {
@@ -162,6 +169,15 @@ func (s *DefaultStrategy) allowedAlgorithms(ctx context.Context) []jose.Signatur
 	}
 
 	return algs
+}
+
+// now returns the time a DPoP proof's 'iat' window is checked against: TimeFunc when it is set, otherwise time.Now.
+func (s *DefaultStrategy) now() time.Time {
+	if s.TimeFunc != nil {
+		return s.TimeFunc()
+	}
+
+	return time.Now()
 }
 
 var (
